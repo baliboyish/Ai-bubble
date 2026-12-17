@@ -84,11 +84,12 @@ namespace MuseBubbleWin
             return bitmap;
         }
 
-        internal static void DrawProviderGlyph(Graphics g, Provider provider, Color ink, float x, float y, float scale, bool filledSparkle = false)
+        internal static void DrawProviderGlyph(Graphics g, Provider provider, Color ink, float x, float y, float scale, bool filledSparkle = false, float scaleX = 1f)
         {
+            if (provider == null || scale <= 0.001f || Math.Abs(scaleX) < 0.02f) return;
             var state = g.Save();
             g.TranslateTransform(x, y);
-            g.ScaleTransform(scale, scale);
+            g.ScaleTransform(scale * scaleX, scale);
             using (var pen = new Pen(ink, 1.55f)
             {
                 StartCap = LineCap.Round,
@@ -127,8 +128,8 @@ namespace MuseBubbleWin
                         break;
                     case "muse":
                         g.DrawLines(pen, new[] {
-                            new Point(-7, 6), new Point(-7, -6), new Point(0, 1),
-                            new Point(7, -6), new Point(7, 6)
+                            new PointF(-7f, 6f), new PointF(-7f, -6f), new PointF(0f, 1f),
+                            new PointF(7f, -6f), new PointF(7f, 6f)
                         });
                         break;
                 }

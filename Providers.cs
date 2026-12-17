@@ -119,9 +119,74 @@ namespace MuseBubbleWin
     }
     internal static class BubbleArtwork
     {
-        internal static Bitmap Render(int size, Provider selected, bool light)
+        static Color[] GetNeonColors(Provider selected)
+        {
+            switch (selected.Id)
+            {
+                case "claude":
+                    return new[] { Color.FromArgb(255, 152, 84), Color.FromArgb(217, 91, 56) };
+                case "gemini":
+                    return new[] {
+                        Color.FromArgb(79, 195, 247),
+                        Color.FromArgb(78, 130, 238),
+                        Color.FromArgb(168, 85, 247),
+                        Color.FromArgb(244, 114, 182)
+                    };
+                case "chatgpt":
+                    return new[] { Color.FromArgb(236, 255, 250), Color.FromArgb(16, 196, 160) };
+                default:
+                    return new[] { Color.FromArgb(162, 184, 255), Color.FromArgb(91, 90, 247) };
+            }
+        }
+
+        static Color Darken(Color c, float factor)
+        {
+            return Color.FromArgb(c.A,
+                Math.Max(0, Math.Min(255, (int)(c.R * factor))),
+                Math.Max(0, Math.Min(255, (int)(c.G * factor))),
+                Math.Max(0, Math.Min(255, (int)(c.B * factor))));
+        }
+
+        static void FillNeonHalo(Graphics g, RectangleF halo, float radius, Color[] neon, int alpha)
+        {
+            int a = Math.Max(0, Math.Min(255, alpha));
+            using (var path = AppleDrawing.Rounded(halo, radius))
+            {
+                if (neon.Length > 2)
+                {
+                    using (var fill = new LinearGradientBrush(halo, Color.FromArgb(a, neon[0]),
+                        Color.FromArgb(a, neon[neon.Length - 1]), 135f))
+                    {
+                        var colors = new Color[neon.Length];
+                        var positions = new float[neon.Length];
+                        for (int i = 0; i < neon.Length; i++)
+                        {
+                            colors[i] = Color.FromArgb(a, neon[i]);
+                            positions[i] = i / (float)(neon.Length - 1);
+                        }
+                        fill.InterpolationColors = new ColorBlend { Colors = colors, Positions = positions };
+                        g.FillPath(fill, path);
+                    }
+                }
+                else
+                {
+                    using (var fill = new LinearGradientBrush(halo, Color.FromArgb(a, neon[0]),
+                        Color.FromArgb(a, neon[1]), 135f))
+                        g.FillPath(fill, path);
+                }
+            }
+        }
+
+        internal static Bitmap Render(int size, Provider selected, bool light, float flipAngle = 0f, float glowPulse = 0f)
         {
             if (selected == null) selected = Provider.Find("muse");
+            float pulse = Math.Max(0f, Math.Min(1f, glowPulse));
+            float cos = (float)Math.Cos(flipAngle);
+            float sin = (float)Math.Sin(flipAngle);
+            float scaleX = Math.Abs(cos);
+            float clampedScaleX = Math.Max(0.06f, scaleX);
+            float edgeFactor = Math.Abs(sin);
+
             var bitmap = new Bitmap(size, size, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
             using (var g = Graphics.FromImage(bitmap))
             {
@@ -129,30 +194,55 @@ namespace MuseBubbleWin
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
 
                 var body = new RectangleF(size * .10f, size * .08f, size * .80f, size * .80f);
+                float cx = body.X + body.Width / 2f;
+                float cy = body.Y + body.Height / 2f;
                 float corner = body.Width * .31f;
+                float faceWidth = Math.Max(2f, body.Width * clampedScaleX);
+                var faceBody = new RectangleF(cx - faceWidth / 2f, body.Y, faceWidth, body.Height);
+                float glowWidth = Math.Max(2f, body.Width * (0.55f + 0.45f * clampedScaleX));
+                var glowBase = new RectangleF(cx - glowWidth / 2f, body.Y, glowWidth, body.Height);
+                Color[] neon = GetNeonColors(selected);
 
-                // 1. Ambient outer glow mengikuti warna brand provider aktif
+                // 1. Ambient neon outer glow mengikuti warna brand provider aktif + pulse halus
                 for (int pass = 6; pass >= 1; pass--)
                 {
-                    float spread = pass * size * .014f;
-                    var halo = RectangleF.Inflate(body, spread, spread);
-                    halo.Offset(0, size * .028f);
-                    int alpha = light ? (6 + (6 - pass) * 3) : (9 + (6 - pass) * 4);
-                    using (var path = AppleDrawing.Rounded(halo, corner + spread))
-                    using (var fill = new SolidBrush(Color.FromArgb(alpha, selected.GradMid)))
-                        g.FillPath(fill, path);
+                    float spread = pass * size * (0.013f + pulse * 0.003f);
+                    var halo = RectangleF.Inflate(glowBase, spread, spread);
+                    halo.Offset(0, size * .026f);
+                    int baseAlpha = light ? (7 + (6 - pass) * 3) : (11 + (6 - pass) * 5);
+                    int boost = (int)(pulse * (light ? 14 : 22) * (7 - pass) / 6f);
+                    FillNeonHalo(g, halo, corner + spread, neon, baseAlpha + boost);
                 }
 
                 // 2. Drop shadow tipis agar bubble terasa mengambang
-                var drop = new RectangleF(body.X, body.Y + size * .038f, body.Width, body.Height);
+                var drop = new RectangleF(faceBody.X, faceBody.Y + size * .038f, faceBody.Width, faceBody.Height);
                 using (var path = AppleDrawing.Rounded(drop, corner))
                 using (var shadow = new SolidBrush(Color.FromArgb(light ? 36 : 75, Color.Black)))
                     g.FillPath(shadow, path);
 
-                // 3. Body gradien multi-tone
-                using (var path = AppleDrawing.Rounded(body, corner))
+                // 2b. Tumpuk 3 layer tipis offset horizontal saat edge-on untuk kesan ketebalan 3D
+                if (edgeFactor > 0.08f)
                 {
-                    using (var fill = new LinearGradientBrush(body, selected.GradStart, selected.GradEnd, 135f))
+                    float dir = sin >= 0f ? -1f : 1f;
+                    float maxDepth = Math.Max(2.5f, size * 0.065f) * edgeFactor;
+                    const int layers = 3;
+                    for (int i = layers; i >= 1; i--)
+                    {
+                        float t = i / (float)layers;
+                        float offsetX = dir * maxDepth * t;
+                        var slice = new RectangleF(faceBody.X + offsetX, faceBody.Y, faceBody.Width, faceBody.Height);
+                        float shade = 0.82f - t * 0.24f;
+                        using (var path = AppleDrawing.Rounded(slice, corner))
+                        using (var fill = new LinearGradientBrush(slice, Darken(selected.GradMid, shade),
+                            Darken(selected.GradEnd, shade * 0.85f), 90f))
+                            g.FillPath(fill, path);
+                    }
+                }
+
+                // 3. Body gradien multi-tone
+                using (var path = AppleDrawing.Rounded(faceBody, corner))
+                {
+                    using (var fill = new LinearGradientBrush(faceBody, selected.GradStart, selected.GradEnd, 135f))
                     {
                         var blend = new ColorBlend(3)
                         {
@@ -166,23 +256,26 @@ namespace MuseBubbleWin
                     // Specular glass highlight bagian atas
                     var state = g.Save();
                     g.SetClip(path, CombineMode.Intersect);
-                    var highlight = new RectangleF(body.X, body.Y, body.Width, body.Height * .50f);
+                    var highlight = new RectangleF(faceBody.X, faceBody.Y, faceBody.Width, faceBody.Height * .50f);
                     using (var shine = new LinearGradientBrush(highlight,
                         Color.FromArgb(88, Color.White),
                         Color.FromArgb(4, Color.White), 90f))
                         g.FillRectangle(shine, highlight);
                     g.Restore(state);
 
-                    // Rim tipis bercahaya
-                    using (var rim = new Pen(Color.FromArgb(light ? 120 : 88, Color.White), Math.Max(1f, size * .014f)))
+                    // Rim tipis bercahaya (sedikit lebih neon saat pulse aktif)
+                    int rimAlpha = Math.Min(220, (light ? 120 : 88) + (int)(pulse * 72));
+                    Color rimColor = pulse > 0.05f ? Color.FromArgb(rimAlpha, neon[0]) : Color.FromArgb(rimAlpha, Color.White);
+                    using (var rim = new Pen(rimColor, Math.Max(1f, size * .014f)))
                         g.DrawPath(rim, path);
                 }
 
-                // 4. Glyph vektor putih bersih di tengah sesuai provider aktif
-                float cx = body.X + body.Width / 2f;
-                float cy = body.Y + body.Height / 2f;
-                float glyphScale = size / 44f;
-                AppleDrawing.DrawProviderGlyph(g, selected, Color.White, cx, cy, glyphScale, filledSparkle: true);
+                // 4. Glyph vektor putih bersih di tengah sesuai provider aktif (skala horizontal saat flip)
+                if (scaleX > 0.06f)
+                {
+                    float glyphScale = size / 44f;
+                    AppleDrawing.DrawProviderGlyph(g, selected, Color.White, cx, cy, glyphScale, filledSparkle: true, scaleX: scaleX);
+                }
             }
             return bitmap;
         }
