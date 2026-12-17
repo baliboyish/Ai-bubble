@@ -11,15 +11,31 @@ namespace MuseBubbleWin
     public sealed class Provider
     {
         public readonly string Id, Name, Url;
-        public readonly Color Accent;
-        Provider(string id,string name,string url,string color)
-        { Id=id;Name=name;Url=url;Accent=ColorTranslator.FromHtml(color); }
-        public static readonly Provider[] All={
-            new Provider("chatgpt","ChatGPT","https://chatgpt.com/","#18AC91"),
-            new Provider("claude","Claude","https://claude.ai/","#E58B61"),
-            new Provider("muse","Muse","https://muse.ai/","#638AFF") };
+        public readonly Color Accent, GradStart, GradMid, GradEnd;
+
+        Provider(string id, string name, string url, string accent, string g1, string g2, string g3)
+        {
+            Id = id; Name = name; Url = url;
+            Accent = ColorTranslator.FromHtml(accent);
+            GradStart = ColorTranslator.FromHtml(g1);
+            GradMid = ColorTranslator.FromHtml(g2);
+            GradEnd = ColorTranslator.FromHtml(g3);
+        }
+
+        public static readonly Provider[] All = {
+            new Provider("chatgpt", "ChatGPT", "https://chatgpt.com/", "#18AC91", "#2AD8B4", "#18AC91", "#0E7D6F"),
+            new Provider("claude",  "Claude",  "https://claude.ai/",   "#E58B61", "#F6B07B", "#E58B61", "#C95F42"),
+            new Provider("gemini",  "Gemini",  "https://gemini.google.com/", "#4E82EE", "#56CCF2", "#4E82EE", "#9B72CF"),
+            new Provider("muse",    "Muse",    "https://muse.ai/",     "#638AFF", "#96B0FF", "#638AFF", "#5E5CE6")
+        };
+
         public static Provider Find(string id)
-        { foreach(var p in All) if(p.Id==id) return p;return All[2]; }
+        {
+            foreach (var p in All) if (p.Id == id) return p;
+            // Tetap fallback eksplisit ke Muse agar perilaku pengguna lama tidak berubah.
+            foreach (var p in All) if (p.Id == "muse") return p;
+            return All[0];
+        }
     }
     public sealed class ChatState
     { public bool Positioned,Pinned;public int X,Y,Width=440,Height=640; }
@@ -103,54 +119,70 @@ namespace MuseBubbleWin
     }
     internal static class BubbleArtwork
     {
-        internal static Bitmap Render(int size,Provider selected,bool light)
+        internal static Bitmap Render(int size, Provider selected, bool light)
         {
-            var palette = new ApplePalette(light);
+            if (selected == null) selected = Provider.Find("muse");
             var bitmap = new Bitmap(size, size, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
             using (var g = Graphics.FromImage(bitmap))
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
-                var body = new RectangleF(size * .10f, size * .075f, size * .80f, size * .80f);
-                float corner = body.Width * .30f;
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+
+                var body = new RectangleF(size * .10f, size * .08f, size * .80f, size * .80f);
+                float corner = body.Width * .31f;
+
+                // 1. Ambient outer glow mengikuti warna brand provider aktif
                 for (int pass = 6; pass >= 1; pass--)
                 {
-                    float spread = pass * size * .013f;
-                    var shadow = RectangleF.Inflate(body, spread, spread);
-                    shadow.Offset(0, size * .035f);
-                    using (var path = AppleDrawing.Rounded(shadow, corner + spread))
-                    using (var fill = new SolidBrush(Color.FromArgb(5 + (6 - pass) * 2, Color.Black)))
+                    float spread = pass * size * .014f;
+                    var halo = RectangleF.Inflate(body, spread, spread);
+                    halo.Offset(0, size * .028f);
+                    int alpha = light ? (6 + (6 - pass) * 3) : (9 + (6 - pass) * 4);
+                    using (var path = AppleDrawing.Rounded(halo, corner + spread))
+                    using (var fill = new SolidBrush(Color.FromArgb(alpha, selected.GradMid)))
                         g.FillPath(fill, path);
                 }
 
+                // 2. Drop shadow tipis agar bubble terasa mengambang
+                var drop = new RectangleF(body.X, body.Y + size * .038f, body.Width, body.Height);
+                using (var path = AppleDrawing.Rounded(drop, corner))
+                using (var shadow = new SolidBrush(Color.FromArgb(light ? 36 : 75, Color.Black)))
+                    g.FillPath(shadow, path);
+
+                // 3. Body gradien multi-tone
                 using (var path = AppleDrawing.Rounded(body, corner))
                 {
-                    using (var fill = new LinearGradientBrush(body, palette.Raised, palette.Surface, 90f))
+                    using (var fill = new LinearGradientBrush(body, selected.GradStart, selected.GradEnd, 135f))
+                    {
+                        var blend = new ColorBlend(3)
+                        {
+                            Colors = new[] { selected.GradStart, selected.GradMid, selected.GradEnd },
+                            Positions = new[] { 0f, 0.52f, 1f }
+                        };
+                        fill.InterpolationColors = blend;
                         g.FillPath(fill, path);
+                    }
 
+                    // Specular glass highlight bagian atas
                     var state = g.Save();
                     g.SetClip(path, CombineMode.Intersect);
-                    var highlight = new RectangleF(body.X, body.Y, body.Width, body.Height * .48f);
-                    using (var shine = new LinearGradientBrush(highlight, Color.FromArgb(light ? 100 : 23, Color.White),
-                        Color.FromArgb(0, Color.White), 90f))
+                    var highlight = new RectangleF(body.X, body.Y, body.Width, body.Height * .50f);
+                    using (var shine = new LinearGradientBrush(highlight,
+                        Color.FromArgb(88, Color.White),
+                        Color.FromArgb(4, Color.White), 90f))
                         g.FillRectangle(shine, highlight);
                     g.Restore(state);
 
-                    using (var rim = new Pen(light ? palette.Border : Color.FromArgb(80, 82, 89)))
+                    // Rim tipis bercahaya
+                    using (var rim = new Pen(Color.FromArgb(light ? 120 : 88, Color.White), Math.Max(1f, size * .014f)))
                         g.DrawPath(rim, path);
                 }
 
-                float cx = body.X + body.Width / 2, cy = body.Y + body.Height / 2;
-                float radius = size * .228f, waist = radius * .24f;
-                using (var sparkle = new GraphicsPath())
-                using (var ink = new SolidBrush(palette.Ink))
-                {
-                    sparkle.AddBezier(cx, cy - radius, cx + waist, cy - waist, cx + waist, cy - waist, cx + radius, cy);
-                    sparkle.AddBezier(cx + radius, cy, cx + waist, cy + waist, cx + waist, cy + waist, cx, cy + radius);
-                    sparkle.AddBezier(cx, cy + radius, cx - waist, cy + waist, cx - waist, cy + waist, cx - radius, cy);
-                    sparkle.AddBezier(cx - radius, cy, cx - waist, cy - waist, cx - waist, cy - waist, cx, cy - radius);
-                    sparkle.CloseFigure();
-                    g.FillPath(ink, sparkle);
-                }
+                // 4. Glyph vektor putih bersih di tengah sesuai provider aktif
+                float cx = body.X + body.Width / 2f;
+                float cy = body.Y + body.Height / 2f;
+                float glyphScale = size / 44f;
+                AppleDrawing.DrawProviderGlyph(g, selected, Color.White, cx, cy, glyphScale, filledSparkle: true);
             }
             return bitmap;
         }

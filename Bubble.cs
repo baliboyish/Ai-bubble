@@ -348,8 +348,10 @@ namespace MuseBubbleWin
             StartPosition = FormStartPosition.Manual;
             AutoScaleMode = AutoScaleMode.Dpi;
             AutoScaleDimensions = new SizeF(96, 96);
-            ClientSize = new Size(192, 134);
-            Padding = new Padding(8);
+            const int tileHeight = 36, tileGap = 5, pad = 8;
+            int panelHeight = pad * 2 + Provider.All.Length * tileHeight + Math.Max(0, Provider.All.Length - 1) * tileGap;
+            Padding = new Padding(pad);
+            ClientSize = new Size(192, panelHeight);
             Text = "Choose assistant";
             DoubleBuffered = true;
             int y = Padding.Top;
@@ -442,7 +444,8 @@ namespace MuseBubbleWin
                 using (var pen = new Pen(Focused ? Palette.Accent : Palette.Border)) g.DrawPath(pen, path);
             }
 
-            AppleDrawing.DrawProviderGlyph(g, Provider, Palette.Ink, 20 * scale, Height / 2f, scale);
+            Color glyphColor = Selected ? Provider.Accent : (hovering ? Provider.Accent : Palette.Muted);
+            AppleDrawing.DrawProviderGlyph(g, Provider, glyphColor, 20 * scale, Height / 2f, scale);
             TextRenderer.DrawText(g, Text, Font, new Rectangle((int)(36 * scale), 0,
                 Math.Max(0, Width - (int)(44 * scale)), Height), Palette.Ink,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);

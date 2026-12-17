@@ -84,12 +84,17 @@ namespace MuseBubbleWin
             return bitmap;
         }
 
-        internal static void DrawProviderGlyph(Graphics g, Provider provider, Color ink, float x, float y, float scale)
+        internal static void DrawProviderGlyph(Graphics g, Provider provider, Color ink, float x, float y, float scale, bool filledSparkle = false)
         {
             var state = g.Save();
             g.TranslateTransform(x, y);
             g.ScaleTransform(scale, scale);
-            using (var pen = new Pen(ink, 1.4f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+            using (var pen = new Pen(ink, 1.55f)
+            {
+                StartCap = LineCap.Round,
+                EndCap = LineCap.Round,
+                LineJoin = LineJoin.Round
+            })
             {
                 switch (provider.Id)
                 {
@@ -107,9 +112,24 @@ namespace MuseBubbleWin
                             g.RotateTransform(45);
                         }
                         break;
+                    case "gemini":
+                        float r = 8.4f, w = r * 0.23f;
+                        using (var star = new GraphicsPath())
+                        {
+                            star.AddBezier(0, -r, w, -w, w, -w, r, 0);
+                            star.AddBezier(r, 0, w, w, w, w, 0, r);
+                            star.AddBezier(0, r, -w, w, -w, w, -r, 0);
+                            star.AddBezier(-r, 0, -w, -w, -w, -w, 0, -r);
+                            star.CloseFigure();
+                            using (var fill = new SolidBrush(ink))
+                                g.FillPath(fill, star);
+                        }
+                        break;
                     case "muse":
-                        g.DrawLines(pen, new[] { new Point(-7, 6), new Point(-7, -6), new Point(0, 1),
-                            new Point(7, -6), new Point(7, 6) });
+                        g.DrawLines(pen, new[] {
+                            new Point(-7, 6), new Point(-7, -6), new Point(0, 1),
+                            new Point(7, -6), new Point(7, 6)
+                        });
                         break;
                 }
             }
@@ -213,15 +233,53 @@ namespace MuseBubbleWin
                 PaintSymbol(g, scale);
                 return;
             }
-            float glyphScale = .84f * scale;
-            int iconSpan = (int)Math.Ceiling(17 * scale);
-            int textWidth = ShowProviderName ? ProviderLabelWidth : 0;
-            int left = (Width - (ShowProviderName ? iconSpan + textWidth : 0)) / 2;
-            float iconCenter = ShowProviderName ? left + 7 * scale : Width / 2f;
-            AppleDrawing.DrawProviderGlyph(g, Provider, Provider.Accent, iconCenter, Height / 2f, glyphScale);
+            float glyphScale = .88f * scale;
             if (ShowProviderName)
+            {
+                int iconSpan = (int)Math.Ceiling(17 * scale);
+                int textWidth = ProviderLabelWidth;
+                int left = (Width - (iconSpan + textWidth)) / 2;
+                float iconCenter = left + 7 * scale;
+                AppleDrawing.DrawProviderGlyph(g, Provider, Selected ? Provider.Accent : Palette.Muted, iconCenter, Height / 2f, glyphScale);
                 TextRenderer.DrawText(g, Text, Font, new Rectangle(left + iconSpan, 0, textWidth, Height),
-                    Palette.Ink, ProviderTextFlags);
+                    Selected ? Palette.Ink : Palette.Muted, ProviderTextFlags);
+                return;
+            }
+
+            if (Selected)
+            {
+                // Tinted pill background & border tipis aksen
+                using (var path = AppleDrawing.Rounded(area, 8 * scale))
+                {
+                    using (var tint = new LinearGradientBrush(area,
+                        Color.FromArgb(46, Provider.GradStart),
+                        Color.FromArgb(20, Provider.GradEnd), 135f))
+                        g.FillPath(tint, path);
+                    using (var rim = new Pen(Color.FromArgb(92, Provider.Accent), Math.Max(1f, scale)))
+                        g.DrawPath(rim, path);
+                }
+
+                // Soft radial halo glow di belakang ikon (tidak norak / tidak neon)
+                float haloR = 11f * scale;
+                using (var haloPath = new GraphicsPath())
+                {
+                    haloPath.AddEllipse(Width / 2f - haloR, Height / 2f - haloR, haloR * 2, haloR * 2);
+                    using (var pgb = new PathGradientBrush(haloPath))
+                    {
+                        pgb.CenterColor = Color.FromArgb(90, Provider.GradMid);
+                        pgb.SurroundColors = new[] { Color.FromArgb(0, Provider.GradMid) };
+                        g.FillPath(pgb, haloPath);
+                    }
+                }
+
+                // Titik indikator mikro di bawah ikon
+                float dot = 3.2f * scale;
+                using (var dotBrush = new SolidBrush(Provider.Accent))
+                    g.FillEllipse(dotBrush, (Width - dot) / 2f, Height - 4.8f * scale, dot, dot);
+            }
+
+            Color glyphColor = Selected ? Provider.Accent : (hover ? Palette.Ink : Palette.Muted);
+            AppleDrawing.DrawProviderGlyph(g, Provider, glyphColor, Width / 2f, Height / 2f - (Selected ? 0.6f * scale : 0f), glyphScale);
         }
 
         void PaintSymbol(Graphics g, float scale)
@@ -310,7 +368,7 @@ namespace MuseBubbleWin
                 button.Click += delegate { if (ProviderSelected != null) ProviderSelected(provider.Id); };
                 providerButtons[i] = button;
                 Controls.Add(button);
-                tips.SetToolTip(button, provider.Name);
+                tips.SetToolTip(button, "Buka " + provider.Name);
             }
             actionButtons = new[] { ThemeButton, PinButton, FullButton, CloseButton };
             foreach (var button in actionButtons)
@@ -372,29 +430,20 @@ namespace MuseBubbleWin
             float scale = Math.Min(Height / 38f, Width / 360f);
             int edge = (int)Math.Round(8 * scale);
             int target = Math.Max(1, (int)Math.Round(28 * scale));
+            int tabWidth = Math.Max(target, (int)Math.Round(32 * scale));
             int y = (Height - target) / 2;
             int right = Width - edge - target * actionButtons.Length;
             for (int i = 0; i < actionButtons.Length; i++)
                 actionButtons[i].SetBounds(right + i * target, y, target, target);
-            float tabScale = target / 28f;
-            int gap = Math.Max(1, (int)Math.Round(3 * tabScale));
-            int iconSpan = (int)Math.Ceiling(17 * tabScale);
-            int minPadding = (int)Math.Ceiling(4 * tabScale);
-            int available = right - edge - (int)Math.Round(10 * tabScale) - gap * (providerButtons.Length - 1);
-            int contentWidth = 0;
-            foreach (var button in providerButtons)
-                contentWidth += iconSpan + button.ProviderLabelWidth;
-            int padding = Math.Min((int)Math.Round(18 * tabScale),
-                (available - contentWidth) / providerButtons.Length);
-            bool showNames = padding >= minPadding;
+
+            int gap = Math.Max(3, (int)Math.Round(4 * scale));
             int left = edge;
             foreach (var button in providerButtons)
             {
-                int width = showNames ? iconSpan + button.ProviderLabelWidth + padding : target;
-                button.ShowProviderName = showNames;
-                button.SetBounds(left, y, width, target);
+                button.ShowProviderName = false;
+                button.SetBounds(left, y, tabWidth, target);
                 button.Invalidate();
-                left += width + gap;
+                left += tabWidth + gap;
             }
         }
         protected override void OnPaintBackground(PaintEventArgs e)

@@ -146,11 +146,12 @@ public class BehaviorChecks
                     Control[] segments=(Control[])Field(bar,"providerButtons");
                     Control actions=(Control)Field(bar,"ThemeButton");
                     Control title=(Control)Field(bar,"Title");
-                    Check(!title.Visible && segments.Length==3 &&
-                        Array.TrueForAll(segments, segment => segment.Visible && (bool)Field(segment,"ShowProviderName") &&
-                            segment.Right<=actions.Left && bar.ClientRectangle.Contains(segment.Bounds)) &&
-                        segments[2].Text=="Muse" && (bool)Field(segments[2],"Selected"),
-                        "provider switcher remains visible with Muse selected "+theme+" "+scale);
+                    Check(!title.Visible && segments.Length == 4 &&
+                        Array.TrueForAll(segments, segment => segment.Visible && !(bool)Field(segment, "ShowProviderName") &&
+                            segment.Right <= actions.Left && bar.ClientRectangle.Contains(segment.Bounds)) &&
+                        segments[2].Text == "Gemini" &&
+                        segments[3].Text == "Muse" && (bool)Field(segments[3], "Selected"),
+                        "icon-only provider switcher remains visible with 4 providers and Muse selected " + theme + " " + scale);
                     Rectangle webBounds=muse.RectangleToClient(browser.Parent.RectangleToScreen(browser.Bounds));
                     Check(webBounds.Width>0 && webBounds.Top>=bar.Bottom && webBounds.Right<=muse.ClientSize.Width &&
                         webBounds.Bottom<=muse.ClientSize.Height,"browser remains inside resized frame "+theme+" "+scale);
