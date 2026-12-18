@@ -14,7 +14,11 @@ namespace MuseBubbleWin
         readonly bool previewMode;
         readonly Dictionary<string,ChatForm> chats=new Dictionary<string,ChatForm>();
         readonly DragGesture gesture=new DragGesture();
-        readonly Timer hoverOpenTimer=new Timer(), hoverCloseTimer=new Timer(), foregroundTimer=new Timer();
+        readonly Timer hoverOpenTimer=new Timer(), hoverCloseTimer=new Timer(), foregroundTimer=new Timer(), animTimer=new Timer();
+        readonly Stopwatch animClock=new Stopwatch();
+        const double FlipDurationMs=520.0, PulseDurationMs=720.0;
+        Provider flipFromProvider;
+        float flipAngle, glowPulse;
         PanelForm panel; NotifyIcon tray; Icon trayIcon; ContextMenuStrip menu;
         Point dragOffset; IntPtr lastExternal; bool allowExit;
         Point groupPointerStart, groupBubbleStart;
@@ -59,6 +63,8 @@ namespace MuseBubbleWin
                     if(pid!=(uint)Process.GetCurrentProcess().Id)lastExternal=h;}
             };
             if(!previewMode)foregroundTimer.Start();
+            animTimer.Interval=16;
+            animTimer.Tick+=OnAnimTick;
             MouseDown+=OnMouseDown;MouseMove+=OnMouseMove;MouseUp+=OnMouseUp;
             MouseEnter+=delegate {if(settings.Hover)hoverOpenTimer.Start();};
             MouseLeave+=delegate {hoverOpenTimer.Stop();};
@@ -75,11 +81,40 @@ namespace MuseBubbleWin
             get {var cp=base.CreateParams;cp.ExStyle|=0x80000;return cp;}
         }
         protected override void OnShown(EventArgs e){base.OnShown(e);Render();}
+        protected override void OnVisibleChanged(EventArgs e){base.OnVisibleChanged(e);if(!Visible)StopAnimation();}
+        void StartFlipAnimation(Provider previous)
+        {
+            flipFromProvider=previous;flipAngle=0f;glowPulse=0f;
+            if(!IsHandleCreated||!Visible){flipFromProvider=null;Render();return;}
+            animClock.Restart();
+            if(!animTimer.Enabled)animTimer.Start();
+            Render();
+        }
+        void StopAnimation()
+        {
+            bool wasActive=animTimer.Enabled||flipAngle!=0f||glowPulse!=0f||flipFromProvider!=null;
+            animTimer.Stop();animClock.Reset();flipAngle=0f;glowPulse=0f;flipFromProvider=null;
+            if(wasActive&&IsHandleCreated&&Visible)Render();
+        }
+        void OnAnimTick(object sender,EventArgs e)
+        {
+            if(IsDisposed||!IsHandleCreated||!Visible){StopAnimation();return;}
+            double elapsed=animClock.Elapsed.TotalMilliseconds;
+            if(elapsed>=PulseDurationMs){StopAnimation();return;}
+            double flipT=Math.Min(1.0,elapsed/FlipDurationMs);
+            double eased=0.5*(1.0-Math.Cos(Math.PI*flipT));
+            flipAngle=(float)(eased*Math.PI*2.0);
+            double pulseT=Math.Min(1.0,elapsed/PulseDurationMs);
+            glowPulse=(float)Math.Sin(Math.PI*pulseT);
+            Render();
+        }
         void Render()
         {
             if(!IsHandleCreated)return;
             Size=new Size(settings.Size,settings.Size);
-            using(var bitmap=BubbleArtwork.Render(settings.Size,Selected,Light)) {
+            Provider display=(animTimer.Enabled&&flipFromProvider!=null&&flipAngle<(float)(Math.PI*0.5))
+                ? flipFromProvider:Selected;
+            using(var bitmap=BubbleArtwork.Render(settings.Size,display,Light,flipAngle,glowPulse)) {
                 IntPtr screen=Native.GetDC(IntPtr.Zero),memory=Native.CreateCompatibleDC(screen);
                 IntPtr hb=bitmap.GetHbitmap(Color.FromArgb(0)),old=Native.SelectObject(memory,hb);
                 try {
@@ -128,6 +163,9 @@ namespace MuseBubbleWin
             menu.Items.Add(opacity);
             var hover=new ToolStripMenuItem("Show assistant picker on hover");
             hover.Click+=delegate {settings.Hover=!settings.Hover;HidePanel();Persist();};menu.Items.Add(hover);
+            var dictation=new ToolStripMenuItem("Dictation hotkey");
+            foreach(string key in DictationHotkey.Presets){string captured=key;Add(dictation.DropDownItems,key,delegate {SetDictationHotkey(captured);});}
+            menu.Items.Add(dictation);
             var theme=new ToolStripMenuItem("Theme");
             Add(theme.DropDownItems,"Dark",delegate {SetTheme("dark");});
             Add(theme.DropDownItems,"Light",delegate {SetTheme("light");});menu.Items.Add(theme);
@@ -144,6 +182,8 @@ namespace MuseBubbleWin
             menu.Opening+=delegate {
                 HidePanel();hoverOpenTimer.Stop();pin.Checked=settings.Window(Selected.Id).Pinned;
                 hover.Checked=settings.Hover;startup.Checked=IsAutoStart();
+                string activeHotkey=DictationHotkey.Normalize(settings.DictationHotkey);
+                foreach(ToolStripMenuItem item in dictation.DropDownItems)item.Checked=item.Text==activeHotkey;
                 foreach(ToolStripMenuItem item in providers.DropDownItems)item.Checked=item.Text==Selected.Name;
             };
             ContextMenuStrip=menu;
@@ -184,7 +224,11 @@ namespace MuseBubbleWin
             RememberChat(chat);
         }
         public void SelectProvider(string id)
-        {settings.Selected=Provider.Find(id).Id;Render();RefreshTrayIcon();Persist();ShowChat();}
+        {
+            Provider previous=Selected, next=Provider.Find(id);
+            settings.Selected=next.Id;RefreshTrayIcon();Persist();ShowChat();
+            if(previous.Id!=next.Id)StartFlipAnimation(previous);else Render();
+        }
         public void ShowChat()
         {
             HidePanel();suppressHoverUntil=DateTime.UtcNow.AddMilliseconds(650);
@@ -264,7 +308,7 @@ namespace MuseBubbleWin
         public void ShowBubble(){Show();ClampBubble();Render();}
         public void HideAll()
         {
-            HidePanel();HideChat();hoverOpenTimer.Stop();Hide();
+            StopAnimation();HidePanel();HideChat();hoverOpenTimer.Stop();Hide();
             if(tray!=null)tray.ShowBalloonTip(1500,"AI Bubble","Double-click the tray icon to restore the bubble.",ToolTipIcon.Info);
         }
         public void OpenMuse()
@@ -273,6 +317,12 @@ namespace MuseBubbleWin
                 if(chats.TryGetValue(Selected.Id,out current))url=current.BrowserUrl;
                 Process.Start(new ProcessStartInfo(url){UseShellExecute=true});
             }catch(Exception ex){MessageBox.Show("Could not open browser: "+ex.Message,"AI Bubble");}
+        }
+        public void SetDictationHotkey(string hotkey)
+        {
+            settings.DictationHotkey = DictationHotkey.Normalize(hotkey);
+            foreach (var chat in chats.Values) chat.RefreshDictationTooltip();
+            Persist();
         }
         public void SetTheme(string theme)
         {
@@ -316,6 +366,7 @@ namespace MuseBubbleWin
         protected override void Dispose(bool disposing)
         {
             if(disposing){
+                animTimer.Stop();animTimer.Dispose();
                 hoverOpenTimer.Dispose();hoverCloseTimer.Dispose();foregroundTimer.Dispose();
                 foreach(var chat in chats.Values)chat.Dispose();
                 if(panel!=null)panel.Dispose();if(tray!=null){tray.Visible=false;tray.Dispose();}

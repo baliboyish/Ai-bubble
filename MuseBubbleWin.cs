@@ -193,6 +193,7 @@ namespace MuseBubbleWin
         bool inited;
         AppleTitleBar themeBar;
         bool styleMusePage = true;
+        DateTime lastDictationTrigger = DateTime.MinValue;
         static readonly Color Bg = Color.FromArgb(42, 39, 36);
         static readonly Color BtnBg = Color.FromArgb(58, 53, 47);
         static readonly Color Ivory = Color.FromArgb(245, 240, 230);
@@ -270,6 +271,15 @@ namespace MuseBubbleWin
             web = new WebView2();
             web.Dock = DockStyle.Fill;
             web.Visible = false;
+            web.KeyDown += delegate(object sender, KeyEventArgs args)
+            {
+                if (DictationHotkey.MatchesKeyData(owner2.Preferences.DictationHotkey, args.KeyData))
+                {
+                    args.Handled = true;
+                    args.SuppressKeyPress = true;
+                    TriggerWebDictation();
+                }
+            };
             content.Controls.Add(web);
             var recovery = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 42, Visible = false };
             retry.Text = "Retry"; retry.AutoSize = true;
@@ -295,6 +305,11 @@ namespace MuseBubbleWin
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
+            if (DictationHotkey.MatchesKeyData(owner2.Preferences.DictationHotkey, keyData))
+            {
+                TriggerWebDictation();
+                return true;
+            }
             if (web.CoreWebView2 != null && keyData == Keys.F12)
             {
                 web.CoreWebView2.OpenDevToolsWindow();
@@ -351,11 +366,63 @@ namespace MuseBubbleWin
             catch (Exception ex) { Trace("Trace setup failed: " + ex); }
         }
 
+        internal void RefreshDictationTooltip()
+        {
+            if (themeBar != null) themeBar.SetDictationHotkey(owner2.Preferences.DictationHotkey);
+        }
+
+        async void TriggerWebDictation()
+        {
+            if (web == null || web.CoreWebView2 == null) return;
+            var now = DateTime.UtcNow;
+            if ((now - lastDictationTrigger).TotalMilliseconds < 250) return;
+            lastDictationTrigger = now;
+            try
+            {
+                await web.CoreWebView2.ExecuteScriptAsync(@"
+(() => {
+  const isVisible = el => {
+    if (!el || el.disabled || el.getAttribute('aria-disabled') === 'true') return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  };
+  const selectors = [
+    'button[data-testid*=""dictat"" i]',
+    'button[data-testid*=""mic"" i]',
+    'button[aria-label*=""Dictate"" i]',
+    'button[aria-label*=""Microphone"" i]',
+    'button[aria-label*=""Use microphone"" i]',
+    'button[aria-label*=""Voice input"" i]',
+    'button[aria-label*=""Start voice"" i]',
+    'button[aria-label*=""Mikrofon"" i]',
+    'button[aria-label*=""Dikte"" i]',
+    'button[title*=""Dictate"" i]',
+    'button[title*=""Microphone"" i]',
+    'button[title*=""Mikrofon"" i]'
+  ];
+  for (const sel of selectors) {
+    const candidates = document.querySelectorAll(sel);
+    for (const btn of candidates) {
+      if (isVisible(btn)) { btn.click(); return 'clicked:' + sel; }
+    }
+  }
+  const target = document.activeElement || document.body || document;
+  target.dispatchEvent(new KeyboardEvent('keydown', {
+    key: 'D', code: 'KeyD', keyCode: 68, which: 68,
+    ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true
+  }));
+  return 'fallback:ctrl+shift+d';
+})();");
+            }
+            catch (Exception ex) { Trace("Dictation trigger failed: " + ex.Message); }
+        }
+
         public void ApplyTheme()
         {
             var palette = new ApplePalette(owner2.Light);
             BackColor = palette.Surface;
             themeBar.Apply(owner2.Light, TopMost);
+            RefreshDictationTooltip();
             loading.BackColor = palette.Surface;
             loading.ForeColor = palette.Muted;
             web.DefaultBackgroundColor = palette.Surface;
