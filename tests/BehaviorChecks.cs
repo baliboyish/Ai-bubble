@@ -115,12 +115,21 @@ public class BehaviorChecks
             settingsType.GetField("Selected").SetValue(settings, "chatgpt");
             settingsType.GetField("Hover").SetValue(settings, false);
             settingsType.GetField("X").SetValue(settings, -850);
+            settingsType.GetField("DictationHotkey").SetValue(settings, "Alt+V");
             Call(settings, "Save");
             object restored = Activator.CreateInstance(settingsType, new object[] {temp});
             Call(restored, "Load");
             Check((string)Field(restored, "Selected") == "chatgpt", "last assistant persists across restart");
             Check(!(bool)Field(restored, "Hover"), "hover preference persists");
             Check((int)Field(restored, "X") == -850, "negative monitor coordinates persist");
+            Check((string)Field(restored, "DictationHotkey") == "Alt+V", "custom dictation hotkey persists across restart");
+            Type hotkeyType = app.GetType("MuseBubbleWin.DictationHotkey", true);
+            Check((string)hotkeyType.GetMethod("Normalize").Invoke(null, new object[] { "" }) == "Ctrl+Space", "empty hotkey falls back to Ctrl+Space");
+            Check((string)hotkeyType.GetMethod("Normalize").Invoke(null, new object[] { "Invalid+Key" }) == "Ctrl+Space", "invalid hotkey falls back to Ctrl+Space");
+            Check((bool)hotkeyType.GetMethod("MatchesKeyData").Invoke(null, new object[] { "Ctrl+Space", Keys.Control | Keys.Space }), "Ctrl+Space matches key data");
+            Check((bool)hotkeyType.GetMethod("MatchesKeyData").Invoke(null, new object[] { "Alt+V", Keys.Alt | Keys.V }), "Alt+V matches key data");
+            Check((bool)hotkeyType.GetMethod("MatchesKeyData").Invoke(null, new object[] { "Ctrl+Shift+D", Keys.Control | Keys.Shift | Keys.D }), "Ctrl+Shift+D matches key data");
+            Check((bool)hotkeyType.GetMethod("MatchesKeyData").Invoke(null, new object[] { "Right Ctrl", Keys.RControlKey }), "Right Ctrl matches key data");
             Type geometry = app.GetType("MuseBubbleWin.WindowGeometry", true);
             Rectangle bounded = (Rectangle)geometry.GetMethod("Clamp").Invoke(null,new object[]{
                 new Rectangle(2000,2000,900,800), new Rectangle(-1000,0,800,600)});

@@ -392,6 +392,14 @@ namespace MuseBubbleWin
             }
         }
 
+        internal void SetDictationHotkey(string hotkey)
+        {
+            string active = DictationHotkey.Normalize(hotkey);
+            tips.SetToolTip(this, "Dikte suara: " + active);
+            foreach (var button in providerButtons)
+                tips.SetToolTip(button, "Buka " + button.Provider.Name + " (Dikte: " + active + ")");
+        }
+
         void BarMouseDown(object sender, MouseEventArgs e)
         {
             if (e.Button != MouseButtons.Left) return;

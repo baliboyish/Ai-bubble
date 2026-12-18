@@ -163,6 +163,9 @@ namespace MuseBubbleWin
             menu.Items.Add(opacity);
             var hover=new ToolStripMenuItem("Show assistant picker on hover");
             hover.Click+=delegate {settings.Hover=!settings.Hover;HidePanel();Persist();};menu.Items.Add(hover);
+            var dictation=new ToolStripMenuItem("Dictation hotkey");
+            foreach(string key in DictationHotkey.Presets){string captured=key;Add(dictation.DropDownItems,key,delegate {SetDictationHotkey(captured);});}
+            menu.Items.Add(dictation);
             var theme=new ToolStripMenuItem("Theme");
             Add(theme.DropDownItems,"Dark",delegate {SetTheme("dark");});
             Add(theme.DropDownItems,"Light",delegate {SetTheme("light");});menu.Items.Add(theme);
@@ -179,6 +182,8 @@ namespace MuseBubbleWin
             menu.Opening+=delegate {
                 HidePanel();hoverOpenTimer.Stop();pin.Checked=settings.Window(Selected.Id).Pinned;
                 hover.Checked=settings.Hover;startup.Checked=IsAutoStart();
+                string activeHotkey=DictationHotkey.Normalize(settings.DictationHotkey);
+                foreach(ToolStripMenuItem item in dictation.DropDownItems)item.Checked=item.Text==activeHotkey;
                 foreach(ToolStripMenuItem item in providers.DropDownItems)item.Checked=item.Text==Selected.Name;
             };
             ContextMenuStrip=menu;
@@ -312,6 +317,12 @@ namespace MuseBubbleWin
                 if(chats.TryGetValue(Selected.Id,out current))url=current.BrowserUrl;
                 Process.Start(new ProcessStartInfo(url){UseShellExecute=true});
             }catch(Exception ex){MessageBox.Show("Could not open browser: "+ex.Message,"AI Bubble");}
+        }
+        public void SetDictationHotkey(string hotkey)
+        {
+            settings.DictationHotkey = DictationHotkey.Normalize(hotkey);
+            foreach (var chat in chats.Values) chat.RefreshDictationTooltip();
+            Persist();
         }
         public void SetTheme(string theme)
         {

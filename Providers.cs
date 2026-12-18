@@ -46,6 +46,7 @@ namespace MuseBubbleWin
         public string Theme="dark",Selected="muse";
         public bool Hover=true;
         public int ChatWidth, ChatHeight;
+        public string DictationHotkey = MuseBubbleWin.DictationHotkey.Default;
         public Dictionary<string,ChatState> Windows;
     }
     public sealed class Settings
@@ -54,6 +55,7 @@ namespace MuseBubbleWin
         public double Opacity=1;
         public string Theme="dark",Selected="muse";
         public bool Hover=true;
+        public string DictationHotkey = MuseBubbleWin.DictationHotkey.Default;
         public Dictionary<string,ChatState> Windows=new Dictionary<string,ChatState>();
         public Size ChatSize = new Size(440, 640);
         public readonly string Folder;
@@ -80,6 +82,7 @@ namespace MuseBubbleWin
                 ChatSize = new Size(
                     Math.Max(360, Math.Min(5000, d.ChatWidth > 0 ? d.ChatWidth : legacy.Width)),
                     Math.Max(460, Math.Min(5000, d.ChatHeight > 0 ? d.ChatHeight : legacy.Height)));
+                DictationHotkey = MuseBubbleWin.DictationHotkey.Normalize(d.DictationHotkey);
             } catch(Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
         }
         public void Save()
@@ -88,7 +91,8 @@ namespace MuseBubbleWin
                 Directory.CreateDirectory(Folder);
                 string file=Path.Combine(Folder,"settings.json"),tmp=file+".tmp";
                 var data=new SettingsData { X=X,Y=Y,Size=Size,Opacity=Opacity,Theme=Theme,
-                    Selected=Selected,Hover=Hover,Windows=Windows, ChatWidth=ChatSize.Width, ChatHeight=ChatSize.Height };
+                    Selected=Selected,Hover=Hover,Windows=Windows, ChatWidth=ChatSize.Width, ChatHeight=ChatSize.Height,
+                    DictationHotkey=MuseBubbleWin.DictationHotkey.Normalize(DictationHotkey) };
                 File.WriteAllText(tmp,new JavaScriptSerializer().Serialize(data));
                 if(File.Exists(file))File.Replace(tmp,file,null);else File.Move(tmp,file);
             } catch(Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
@@ -108,6 +112,46 @@ namespace MuseBubbleWin
         }
         public bool End() { bool result=moved;Active=false;moved=false;return result; }
     }
+    public static class DictationHotkey
+    {
+        public const string Default = "Ctrl+Space";
+        public static readonly string[] Presets = { "Ctrl+Space", "Alt+V", "Ctrl+Shift+D", "Right Ctrl" };
+
+        public static string Normalize(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return Default;
+            string trimmed = value.Trim();
+            foreach (var preset in Presets)
+                if (string.Equals(preset, trimmed, StringComparison.OrdinalIgnoreCase))
+                    return preset;
+            return Default;
+        }
+
+        public static bool MatchesKeyData(string configured, Keys keyData)
+        {
+            switch (Normalize(configured))
+            {
+                case "Ctrl+Space": return keyData == (Keys.Control | Keys.Space);
+                case "Alt+V": return keyData == (Keys.Alt | Keys.V);
+                case "Ctrl+Shift+D": return keyData == (Keys.Control | Keys.Shift | Keys.D);
+                case "Right Ctrl": return (keyData & Keys.KeyCode) == Keys.RControlKey;
+                default: return keyData == (Keys.Control | Keys.Space);
+            }
+        }
+
+        public static bool MatchesAccelerator(string configured, uint virtualKey, bool ctrl, bool alt, bool shift)
+        {
+            switch (Normalize(configured))
+            {
+                case "Ctrl+Space": return ctrl && !alt && !shift && virtualKey == (uint)Keys.Space;
+                case "Alt+V": return alt && !ctrl && !shift && virtualKey == (uint)Keys.V;
+                case "Ctrl+Shift+D": return ctrl && shift && !alt && virtualKey == (uint)Keys.D;
+                case "Right Ctrl": return !alt && !shift && virtualKey == (uint)Keys.RControlKey;
+                default: return ctrl && !alt && !shift && virtualKey == (uint)Keys.Space;
+            }
+        }
+    }
+
     public static class WindowGeometry
     {
         public static Rectangle Clamp(Rectangle b,Rectangle work)
