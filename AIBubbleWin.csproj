@@ -10,7 +10,7 @@
     <EnableDefaultEmbeddedResourceItems>false</EnableDefaultEmbeddedResourceItems>
     <RootNamespace>MuseBubbleWin</RootNamespace>
     <AssemblyName>AIBubbleWin</AssemblyName>
-    <Version>1.3.0</Version>
+    <Version>1.3.1</Version>
     <Description>Floating Windows bubble for ChatGPT, Claude, Gemini and Muse with website login.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <RepositoryUrl>https://github.com/baliboyish/Ai-bubble</RepositoryUrl>
